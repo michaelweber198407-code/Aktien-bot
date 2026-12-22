@@ -1,0 +1,38 @@
+name: Aktien Signal Bot
+
+on:
+  schedule:
+    - cron: '*/30 7-21 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code laden
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Bibliotheken installieren
+        run: pip install yfinance pandas requests
+
+      - name: Bot ausführen
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python bot.py
+
+      - name: Trade-Speicher sichern
+        run: |
+          git config user.name "AktienBot"
+          git config user.email "bot@https://github.com"
+          git add trades.json || true
+          git commit -m "Update trades" || exit 0
+          git push
