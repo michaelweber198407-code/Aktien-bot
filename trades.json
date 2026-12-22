@@ -1,13 +1,16 @@
 {
-  "open_trades": {
+  "last_update_id": 483688340,
+  "open": {
     "RHM.DE": {
       "entry": 801.0,
       "strat": "B",
+      "sl": 752.9399999999999,
       "be": false,
-      "tp": false
+      "tp": false,
+      "sl_hit": false
     }
   },
-  "sent_signals": {
+  "sent": {
     "ASML.AS": "2026-12-22",
     "SU.PA": "2026-12-22",
     "ADYEN.AS": "2026-12-22",
@@ -17,5 +20,5 @@
     "INTU": "2026-12-22",
     "CAT": "2026-12-22"
   },
-  "last_update_id": 483688340
+  "upd": 483688341
 }
