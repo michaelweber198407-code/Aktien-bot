@@ -59,7 +59,8 @@ def run():
     st.setdefault("sent", st.pop("sent_signals", {}))
     update_history(st, eur)
 
-    try: res = requests.get(f"{TG}/getUpdates", params={"offset": st.get("upd", 0) + 1}, timeout=10).json().get("result", [])
+    try: res = requests.get(f"{TG}/getUpdates", params={"offset": st.get("upd", 0) + 1, "allowed_updates": '["message","callback_query"]'}, timeout=10).json().get("result", [])
+            
     except Exception: res = []
     for item in res:
         st["upd"] = item["update_id"]
