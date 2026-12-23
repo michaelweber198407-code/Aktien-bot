@@ -113,7 +113,9 @@ def run():
 
                     if green and cur_r > s50 > s150 > s200 and s200 > cl.rolling(200).mean().iloc[-21] and cur_r >= hi.iloc[-51:-1].max() and vo.iloc[-1] >= 1.5 * vo.iloc[-21:-1].mean():
                         sl, tp = cur - 2.0 * atr, cur * 1.14
-                        send(f"🔔 *KAUFSIGNAL: STRATEGIE B (Breakout)*\n*{name}* (`{t}`) | {m_name}\n\n💶 *Order (Euro / Gettex):*\n• Kurs: *{cur:.2f} €* | Betrag: *{POS_EUR:.2f} €* (ca. {sh:.2f} Stk)\n• Stop-Loss ({((sl-cur)/cur)*100:.1f}%): *{sl:.2f} €* | Ziel (+14%): *{tp:.2f} €*\n\n🛡️ Break-Even ab {cur*1.07:.2f} € | Frei: *{free}/{MAX_TRADES}*\n👉 `/kauf {t} {cur:.2f} B {sl:.2f}`")
+                        sl_pct = ((sl - cur) / cur) * 100
+                        loss_eur, win_eur = POS_EUR * (sl_pct / 100), POS_EUR * 0.14
+                        send(f"🔔 *KAUFSIGNAL: STRATEGIE B (Breakout)*\n*{name}* (`{t}`) | {m_name}\n\n💶 *Order (Euro / Gettex):*\n• Kurs: *{cur:.2f} €* | Betrag: *{POS_EUR:.2f} €* (ca. {sh:.2f} Stk)\n• Stop-Loss ({sl_pct:.1f}%): *{sl:.2f} €* (*{loss_eur:+.2f} €*)\n• Ziel (+14.0%): *{tp:.2f} €* (*{win_eur:+.2f} €*)\n\n🛡️ Break-Even ab {cur*1.07:.2f} € | Frei: *{free}/{MAX_TRADES}*\n👉 `/kauf {t} {cur:.2f} B {sl:.2f}`")
                         st["sent"][t] = today
                         add_signal_to_history(st, t, "B", cur, sl, tp, today)
                         continue
@@ -122,7 +124,8 @@ def run():
                         roe, rev, tpe, fpe = inf.get("returnOnEquity", 0) or 0, inf.get("revenueGrowth", 0) or 0, inf.get("trailingPE", 0) or 0, inf.get("forwardPE", 0) or 0
                         if roe >= 0.15 and rev > 0 and tpe > 0 and 0 < fpe <= tpe * 0.85:
                             sl, tp = cur * 0.92, cur * 1.22
-                            send(f"💎 *KAUFSIGNAL: STRATEGIE C (Qualität)*\n*{name}* (`{t}`) | {m_name}\n\n💶 *Order (Euro / Gettex):*\n• Kurs: *{cur:.2f} €* ({drop:.1f}% unter Hoch)\n• Betrag: *{POS_EUR:.2f} €* (ca. {sh:.2f} Stk)\n• Stop-Loss (-8%): *{sl:.2f} €* | Ziel (+22%): *{tp:.2f} €*\n\n📊 ROE: *{roe*100:.1f}%* | BE ab {cur*1.10:.2f} € | Frei: *{free}/{MAX_TRADES}*\n👉 `/kauf {t} {cur:.2f} C {sl:.2f}`")
+                            loss_eur, win_eur = -POS_EUR * 0.08, POS_EUR * 0.22
+                            send(f"💎 *KAUFSIGNAL: STRATEGIE C (Qualität)*\n*{name}* (`{t}`) | {m_name}\n\n💶 *Order (Euro / Gettex):*\n• Kurs: *{cur:.2f} €* ({drop:.1f}% unter Hoch)\n• Betrag: *{POS_EUR:.2f} €* (ca. {sh:.2f} Stk)\n• Stop-Loss (-8.0%): *{sl:.2f} €* (*{loss_eur:+.2f} €*)\n• Ziel (+22.0%): *{tp:.2f} €* (*{win_eur:+.2f} €*)\n\n📊 ROE: *{roe*100:.1f}%* | BE ab {cur*1.10:.2f} € | Frei: *{free}/{MAX_TRADES}*\n👉 `/kauf {t} {cur:.2f} C {sl:.2f}`")
                             st["sent"][t] = today
                             add_signal_to_history(st, t, "C", cur, sl, tp, today)
                 except Exception: pass
@@ -130,5 +133,6 @@ def run():
 
 if __name__ == "__main__":
     run()
+
 
 
