@@ -2,6 +2,7 @@ import os, json, requests, yfinance as yf, pandas as pd
 from datetime import datetime
 from auswertung import update_history, add_signal_to_history, build_report
 from ui import send_btn, ack_callback, menu_buttons, buy_buttons, sell_buttons
+from filter import is_us_open_de, get_today_de, is_vix_calm, check_strat_b, check_strat_c
 
 MAX_TRADES, POS_EUR, COOLDOWN, STATE_FILE = 5, 150.0, 7, "trades.json"
 TOKEN, CHAT_ID = os.environ.get("TELEGRAM_TOKEN"), str(os.environ.get("TELEGRAM_CHAT_ID"))
@@ -28,8 +29,7 @@ def eur(t):
     return p * fx("GBp" if t.endswith(".L") and c == "GBP" and p > 100 else c)
 
 def do_buy(st, t, p, s, sl):
-    if len(st["open"]) >= MAX_TRADES:
-        send_btn(TG, CHAT_ID, f"⚠️ *Depot voll ({MAX_TRADES}/{MAX_TRADES})!*", menu_buttons())
+    if len(st["open"]) >= MAX_TRADES: send_btn(TG, CHAT_ID, f"⚠️ *Depot voll ({MAX_TRADES}/{MAX_TRADES})!*", menu_buttons())
     else:
         st["open"][t] = {"entry": p, "strat": s, "sl": sl, "be": False, "tp": False, "sl_hit": False}
         send_btn(TG, CHAT_ID, f"✅ *Gespeichert:* `{t}`\n• Kauf: *{p:.2f} €* | Stop: *{sl:.2f} €*\n• Belegt: *{len(st['open'])}/{MAX_TRADES}*", sell_buttons(t))
@@ -48,8 +48,7 @@ def send_status(st):
         try:
             c = eur(t)
             lines.append(f"• *{t}* [{i['strat']}]: {i['entry']:.2f} € → *{c:.2f} €* (*{((c-i['entry'])/i['entry'])*100:+.1f}%*)")
-        except Exception:
-            lines.append(f"• *{t}*: Kauf {i['entry']:.2f} €")
+        except Exception: lines.append(f"• *{t}*: Kauf {i['entry']:.2f} €")
         btns.append([{"text": f"🚪 {t} schließen", "callback_data": f"SELL|{t}"}])
     btns.append([{"text": "📈 Auswertung", "callback_data": "CMD|REPORT"}])
     send_btn(TG, CHAT_ID, "\n".join(lines), btns)
@@ -101,13 +100,14 @@ def run():
                 i["be"], i["sl"] = True, entry
         except Exception: pass
 
-    today = datetime.now().strftime("%Y-%m-%d")
+    today, us_open, vix_ok = get_today_de(), is_us_open_de(), is_vix_calm()
     if len(st["open"]) < MAX_TRADES:
         for m_name, (idx, tickers) in MARKETS.items():
+            if m_name == "US" and not us_open: continue
             try:
                 ih = yf.Ticker(idx).history(period="6mo")["Close"]
-                green = ih.iloc[-1] > ih.rolling(50).mean().iloc[-1]
-            except Exception: green = True
+                green, idx_p60 = ih.iloc[-1] > ih.rolling(50).mean().iloc[-1], ih.iloc[-1] / ih.iloc[-60]
+            except Exception: green, idx_p60 = True, 1.0
             for t in tickers:
                 if t in st["open"] or (t in st["sent"] and (datetime.now() - datetime.strptime(st["sent"][t], "%Y-%m-%d")).days < COOLDOWN): continue
                 try:
@@ -116,7 +116,6 @@ def run():
                     if len(h) < 210: continue
                     cl, hi, lo, vo = h["Close"], h["High"], h["Low"], h["Volume"]
                     cur_r = float(cl.iloc[-1])
-                    s20, s50, s150, s200 = cl.rolling(20).mean().iloc[-1], cl.rolling(50).mean().iloc[-1], cl.rolling(150).mean().iloc[-1], cl.rolling(200).mean().iloc[-1]
                     atr_r = float(pd.concat([hi-lo, (hi-cl.shift()).abs(), (lo-cl.shift()).abs()], axis=1).max(axis=1).rolling(14).mean().iloc[-1])
                     cal = getattr(tk, "calendar", {})
                     if isinstance(cal, dict) and cal.get("Earnings Date") and 0 <= (pd.to_datetime(cal["Earnings Date"][0]).tz_localize(None) - datetime.now()).days <= 5: continue
@@ -125,26 +124,26 @@ def run():
                     rate = fx("GBp" if t.endswith(".L") and cc == "GBP" and cur_r > 100 else cc)
                     cur, atr, free, sh = cur_r * rate, atr_r * rate, MAX_TRADES - len(st["open"]), POS_EUR / (cur_r * rate)
 
-                    if green and cur_r > s50 > s150 > s200 and s200 > cl.rolling(200).mean().iloc[-21] and cur_r >= hi.iloc[-51:-1].max() and vo.iloc[-1] >= 1.5 * vo.iloc[-21:-1].mean():
+                    ok_b, rsl = check_strat_b(cur_r, cl, hi, vo, green, vix_ok, idx_p60)
+                    if ok_b:
                         sl, tp = cur - 2.0 * atr, cur * 1.14
                         sl_pct = ((sl - cur) / cur) * 100
-                        send_btn(TG, CHAT_ID, f"🔔 *KAUFSIGNAL: STRATEGIE B (Breakout)*\n*{name}* (`{t}`) | {m_name}\n\n💶 *Order (Euro / Gettex):*\n• Kurs: *{cur:.2f} €* | Betrag: *{POS_EUR:.2f} €* (ca. {sh:.2f} Stk)\n• Stop-Loss ({sl_pct:.1f}%): *{sl:.2f} €* (*{POS_EUR*(sl_pct/100):+.2f} €*)\n• Ziel (+14.0%): *{tp:.2f} €* (*+{POS_EUR*0.14:.2f} €*)\n\n🛡️ Break-Even ab {cur*1.07:.2f} € | Frei: *{free}/{MAX_TRADES}*", buy_buttons(t, cur, "B", sl))
+                        send_btn(TG, CHAT_ID, f"🔔 *KAUFSIGNAL: STRATEGIE B (Breakout)*\n*{name}* (`{t}`) | {m_name} | RSL: *{rsl:.2f}*\n\n💶 *Order (Euro / Gettex):*\n• Kurs: *{cur:.2f} €* | Betrag: *{POS_EUR:.2f} €* (ca. {sh:.2f} Stk)\n• Stop-Loss ({sl_pct:.1f}%): *{sl:.2f} €* (*{POS_EUR*(sl_pct/100):+.2f} €*)\n• Ziel (+14.0%): *{tp:.2f} €* (*+{POS_EUR*0.14:.2f} €*)\n\n🛡️ Break-Even ab {cur*1.07:.2f} € | Frei: *{free}/{MAX_TRADES}*", buy_buttons(t, cur, "B", sl))
                         st["sent"][t] = today
                         add_signal_to_history(st, t, "B", cur, sl, tp, today)
                         continue
-                    drop = ((cur_r - hi.max()) / hi.max()) * 100
-                    if -35.0 <= drop <= -15.0 and cur_r > s20:
-                        roe, rev, tpe, fpe = inf.get("returnOnEquity", 0) or 0, inf.get("revenueGrowth", 0) or 0, inf.get("trailingPE", 0) or 0, inf.get("forwardPE", 0) or 0
-                        if roe >= 0.15 and rev > 0 and tpe > 0 and 0 < fpe <= tpe * 0.85:
-                            sl, tp = cur * 0.92, cur * 1.22
-                            send_btn(TG, CHAT_ID, f"💎 *KAUFSIGNAL: STRATEGIE C (Qualität)*\n*{name}* (`{t}`) | {m_name}\n\n💶 *Order (Euro / Gettex):*\n• Kurs: *{cur:.2f} €* ({drop:.1f}% unter Hoch)\n• Betrag: *{POS_EUR:.2f} €* (ca. {sh:.2f} Stk)\n• Stop-Loss (-8.0%): *{sl:.2f} €* (*{-POS_EUR*0.08:+.2f} €*)\n• Ziel (+22.0%): *{tp:.2f} €* (*+{POS_EUR*0.22:.2f} €*)\n\n📊 ROE: *{roe*100:.1f}%* | BE ab {cur*1.10:.2f} € | Frei: *{free}/{MAX_TRADES}*", buy_buttons(t, cur, "C", sl))
-                            st["sent"][t] = today
-                            add_signal_to_history(st, t, "C", cur, sl, tp, today)
+                    ok_c, drop, rsi_now, roe = check_strat_c(cur_r, cl, hi, inf)
+                    if ok_c:
+                        sl, tp = cur * 0.92, cur * 1.22
+                        send_btn(TG, CHAT_ID, f"💎 *KAUFSIGNAL: STRATEGIE C (Qualität)*\n*{name}* (`{t}`) | {m_name} | RSI: *{rsi_now:.0f}*\n\n💶 *Order (Euro / Gettex):*\n• Kurs: *{cur:.2f} €* ({drop:.1f}% unter Hoch)\n• Betrag: *{POS_EUR:.2f} €* (ca. {sh:.2f} Stk)\n• Stop-Loss (-8.0%): *{sl:.2f} €* (*{-POS_EUR*0.08:+.2f} €*)\n• Ziel (+22.0%): *{tp:.2f} €* (*+{POS_EUR*0.22:.2f} €*)\n\n📊 ROE: *{roe*100:.1f}%* | BE ab {cur*1.10:.2f} € | Frei: *{free}/{MAX_TRADES}*", buy_buttons(t, cur, "C", sl))
+                        st["sent"][t] = today
+                        add_signal_to_history(st, t, "C", cur, sl, tp, today)
                 except Exception: pass
     json.dump(st, open(STATE_FILE, "w"), indent=2)
 
 if __name__ == "__main__":
     run()
+
 
 
 
